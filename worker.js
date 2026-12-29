@@ -24,13 +24,11 @@ export default {
       return new Response(null, { headers: cors });
     }
 
-    if (url.pathname === "/" && request.method === "GET") {
-      return json({
-        status: "ok",
-        system: "Star Mining HR",
-        database: env.DB ? "connected" : "not connected",
-        passkey: "not configured"
-      });
+    if (
+      request.method === "GET" &&
+      !url.pathname.startsWith("/api/")
+    ) {
+      return env.ASSETS.fetch(request);
     }
 
     if (url.pathname === "/api/lookup" && request.method === "POST") {
@@ -49,7 +47,10 @@ export default {
 
         return json(await response.json());
       } catch (error) {
-        return json({ ok: false, error: "FIN yoxlanılmadı." }, 500);
+        return json({
+          ok: false,
+          error: "FIN yoxlanılmadı."
+        }, 500);
       }
     }
 
@@ -69,10 +70,16 @@ export default {
 
         return json(await response.json());
       } catch (error) {
-        return json({ ok: false, error: "Davamiyyət qeydə alınmadı." }, 500);
+        return json({
+          ok: false,
+          error: "Davamiyyət qeydə alınmadı."
+        }, 500);
       }
     }
 
-    return json({ ok: false, error: "Not found" }, 404);
+    return json({
+      ok: false,
+      error: "Not found"
+    }, 404);
   }
 };
