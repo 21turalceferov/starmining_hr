@@ -1,0 +1,8 @@
+{
+  "name": "starmining-hr",
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "@simplewebauthn/server": "^14.2.1"
+  }
+}
