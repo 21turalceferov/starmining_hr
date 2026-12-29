@@ -1,8 +1,9 @@
 name = "hidden-snow-fe3f"
 main = "worker.js"
 compatibility_date = "2026-12-29"
+compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "starmining_hr"
-database_id = "BURAYA_D1_DATABASE_ID"
+database_id = "f2b64523-c028-41c7-b826-e02272624b79"
