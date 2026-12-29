@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Mining HR</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f4f8;font-family:Arial,sans-serif;color:#172033}
+header{background:#102b49;color:white;padding:25px 20px;text-align:center}
+header h2{margin:0 0 7px}
+main{max-width:460px;margin:22px auto;padding:15px}
+.card{background:white;border-radius:14px;padding:22px;margin-bottom:16px;box-shadow:0 3px 15px #0000000d}
+input{width:100%;padding:14px;margin:10px 0;border:1px solid #ccd3dc;border-radius:8px;font-size:16px}
+button{width:100%;padding:15px;border:0;border-radius:9px;background:#14558b;color:white;font-size:16px;font-weight:bold;margin-top:10px}
+button:disabled{opacity:.5}
+.secondary{background:#16845b}
+#status{padding:12px;background:#edf3f8;border-radius:8px;line-height:1.5}
+.small{font-size:13px;color:#687587;line-height:1.5}
+</style>
+</head>
+<body>
+
+<header>
+<h2>STAR MINING</h2>
+<div>HR – Davamiyyət sistemi</div>
+</header>
+
+<main>
+<div class="card">
+<h3>İşçi qeydiyyatı</h3>
+<p class="small">İlk dəfə daxil olan işçi FIN kodunu daxil etməlidir.</p>
+<input id="fin" placeholder="FIN kodu" maxlength="7">
+<button onclick="register()">Biometrik qeydiyyat</button>
+</div>
+
+<div class="card">
+<h3>İşçi girişi</h3>
+<p class="small">Əvvəl qeydiyyatdan keçmiş işçi telefonunun biometrik təsdiqindən istifadə edə bilər.</p>
+<button class="secondary" onclick="login()">Biometrik təsdiq</button>
+</div>
+
+<div class="card">
+<h3>Davamiyyət</h3>
+<div id="worker">İşçi məlumatları hələ təsdiqlənməyib.</div>
+<button onclick="attendance('GİRİŞ')">İŞƏ GİRİŞ</button>
+<button onclick="attendance('ÇIXIŞ')">İŞDƏN ÇIXIŞ</button>
+</div>
+
+<div class="card">
+<h3>Sistem məlumatı</h3>
+<div id="status">Sistemə qoşulmağa hazırdır.</div>
+</div>
+</main>
+
+<script>
+const API = "https://hidden-snow-fe3f.21turalceferov.workers.dev";
+
+let currentWorker = null;
+let sessionToken = null;
+
+function message(text){
+  document.getElementById("status").textContent = text;
+}
+
+function bufferToBase64(buffer){
+  return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
+}
+
+function base64ToBuffer(value){
+  value=value.replace(/-/g,"+").replace(/_/g,"/");
+  while(value.length%4)value+="=";
+  return Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+}
+
+function prepareOptions(options){
+  options.challenge=base64ToBuffer(options.challenge);
+  if(options.user) options.user.id=base64ToBuffer(options.user.id);
+  if(options.allowCredentials){
+    options.allowCredentials=options.allowCredentials.map(c=>({...c,id:base64ToBuffer(c.id)}));
+  }
+  if(options.excludeCredentials){
+    options.excludeCredentials=options.excludeCredentials.map(c=>({...c,id:base64ToBuffer(c.id)}));
+  }
+  return options;
+}
+
+function credentialData(credential){
+  return {
+    id:credential.id,
+    rawId:bufferToBase64(credential.rawId),
+    type:credential.type,
+    response:{
+      clientDataJSON:bufferToBase64(credential.response.clientDataJSON),
+      attestationObject:credential.response.attestationObject
+        ? bufferToBase64(credential.response.attestationObject):undefined,
+      authenticatorData:credential.response.authenticatorData
+        ? bufferToBase64(credential.response.authenticatorData):undefined,
+      signature:credential.response.signature
+        ? bufferToBase64(credential.response.signature):undefined,
+      userHandle:credential.response.userHandle
+        ? bufferToBase64(credential.response.userHandle):null
+    }
+  };
+}
+
+async function api(path,data){
+  const response=await fetch(API+path,{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      ...(sessionToken?{"Authorization":"Bearer "+sessionToken}:{})
+    },
+    body:JSON.stringify(data)
+  });
+  const result=await response.json();
+  if(!response.ok) throw new Error(result.error||"Sorğu uğursuz oldu");
+  return result;
+}
+
+async function register(){
+  try{
+    const fin=document.getElementById("fin").value.trim().toUpperCase();
+    if(!fin){message("Əvvəl FIN kodunu daxil edin.");return;}
+    if(!window.PublicKeyCredential){message("Bu telefon biometrik təsdiqi dəstəkləmir.");return;}
+
+    message("Qeydiyyat hazırlanır...");
+    const result=await api("/api/passkey/register/options",{fin});
+    const options=prepareOptions(result.options);
+    const credential=await navigator.credentials.create({publicKey:options});
+    const verified=await api("/api/passkey/register/verify",{
+      fin,
+      credential:credentialData(credential)
+    });
+    sessionToken=verified.token;
+    currentWorker=verified.worker;
+    showWorker();
+    message("Biometrik qeydiyyat tamamlandı.");
+  }catch(e){message("Xəta: "+e.message);}
+}
+
+async function login(){
+  try{
+    if(!window.PublicKeyCredential){message("Bu telefon biometrik təsdiqi dəstəkləmir.");return;}
+    message("Biometrik təsdiq gözlənilir...");
+    const result=await api("/api/passkey/login/options",{});
+    const options=prepareOptions(result.options);
+    const credential=await navigator.credentials.get({publicKey:options});
+    const verified=await api("/api/passkey/login/verify",{
+      credential:credentialData(credential)
+    });
+    sessionToken=verified.token;
+    currentWorker=verified.worker;
+    showWorker();
+    message("Giriş uğurla təsdiqləndi.");
+  }catch(e){message("Xəta: "+e.message);}
+}
+
+function showWorker(){
+  document.getElementById("worker").innerHTML="";
+  const p=document.createElement("p");
+  p.textContent=currentWorker.adSoyad||"İşçi";
+  const d=document.createElement("p");
+  d.textContent=currentWorker.vezife||"";
+  document.getElementById("worker").append(p,d);
+}
+
+function distance(lat1,lon1,lat2,lon2){
+  const R=6371000;
+  const rad=x=>x*Math.PI/180;
+  const a=Math.sin(rad(lat2-lat1)/2)**2+
+    Math.cos(rad(lat1))*Math.cos(rad(lat2))*
+    Math.sin(rad(lon2-lon1)/2)**2;
+  return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function attendance(type){
+  if(!currentWorker||!sessionToken){
+    message("Əvvəl biometrik təsdiqdən keçin.");
+    return;
+  }
+
+  if(!navigator.geolocation){
+    message("Telefon GPS funksiyasını dəstəkləmir.");
+    return;
+  }
+
+  message("Məkan yoxlanılır...");
+
+  navigator.geolocation.getCurrentPosition(async position=>{
+    try{
+      const lat=position.coords.latitude;
+      const lon=position.coords.longitude;
+      const accuracy=position.coords.accuracy;
+      const meters=distance(lat,lon,40.7711320,47.0158540);
+
+      if(accuracy>50){
+        message("GPS dəqiqliyi kifayət deyil. Açıq ərazidə yenidən yoxlayın.");
+        return;
+      }
+
+      if(meters>100){
+        message("Siz iş ərazisindən kənardasınız. Məsafə: "+Math.round(meters)+" metr.");
+        return;
+      }
+
+      const result=await api("/api/attendance",{
+        type,latitude:lat,longitude:lon,accuracy
+      });
+
+      message(result.message||type+" qeydə alındı.");
+    }catch(e){message("Xəta: "+e.message);}
+  },error=>{
+    message("GPS xətası: "+error.message);
+  },{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+}
+</script>
+</body>
+</html>
