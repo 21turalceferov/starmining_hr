@@ -15,7 +15,7 @@ input{width:100%;padding:14px;margin:10px 0;border:1px solid #ccd3dc;border-radi
 button{width:100%;padding:15px;border:0;border-radius:9px;background:#14558b;color:white;font-size:16px;font-weight:bold;margin-top:10px}
 button:disabled{opacity:.5}
 .secondary{background:#16845b}
-#status{padding:12px;background:#edf3f8;border-radius:8px;line-height:1.5}
+#status{padding:12px;background:#edf3f8;border-radius:8px;line-height:1.5;overflow-wrap:anywhere}
 .small{font-size:13px;color:#687587;line-height:1.5}
 </style>
 </head>
@@ -30,13 +30,13 @@ button:disabled{opacity:.5}
 <div class="card">
 <h3>İşçi qeydiyyatı</h3>
 <p class="small">İlk dəfə daxil olan işçi FIN kodunu daxil etməlidir.</p>
-<input id="fin" placeholder="FIN kodu" maxlength="7">
+<input id="fin" placeholder="FIN kodu" maxlength="7" autocomplete="off">
 <button onclick="register()">Biometrik qeydiyyat</button>
 </div>
 
 <div class="card">
 <h3>İşçi girişi</h3>
-<p class="small">Əvvəl qeydiyyatdan keçmiş işçi telefonunun biometrik təsdiqindən istifadə edə bilər.</p>
+<p class="small">Əvvəl qeydiyyatdan keçmiş işçi telefonunun təsdiq funksiyasından istifadə edə bilər.</p>
 <button class="secondary" onclick="login()">Biometrik təsdiq</button>
 </div>
 
@@ -114,65 +114,97 @@ async function api(path,data){
     },
     body:JSON.stringify(data)
   });
+
   const result=await response.json();
-  if(!response.ok) throw new Error(result.error||"Sorğu uğursuz oldu");
+
+  if(!response.ok || result.ok===false){
+    throw new Error(result.error||"Sorğu uğursuz oldu.");
+  }
+
   return result;
 }
 
 async function register(){
   try{
     const fin=document.getElementById("fin").value.trim().toUpperCase();
-    if(!fin){message("Əvvəl FIN kodunu daxil edin.");return;}
-    if(!window.PublicKeyCredential){message("Bu telefon biometrik təsdiqi dəstəkləmir.");return;}
 
-    message("Qeydiyyat hazırlanır...");
+    if(!fin){
+      message("Əvvəl FIN kodunu daxil edin.");
+      return;
+    }
+
+    if(!window.PublicKeyCredential){
+      message("Bu telefon Passkey funksiyasını dəstəkləmir.");
+      return;
+    }
+
+    message("İşçi məlumatları yoxlanılır...");
+
     const result=await api("/api/passkey/register/options",{fin});
     const options=prepareOptions(result.options);
+
+    message("Telefonun təsdiq pəncərəsini gözləyin...");
+
     const credential=await navigator.credentials.create({publicKey:options});
+
+    if(!credential) throw new Error("Qeydiyyat tamamlanmadı.");
+
     const verified=await api("/api/passkey/register/verify",{
       fin,
       credential:credentialData(credential)
     });
+
     sessionToken=verified.token;
     currentWorker=verified.worker;
     showWorker();
+
     message("Biometrik qeydiyyat tamamlandı.");
-  }catch(e){message("Xəta: "+e.message);}
+  }catch(e){
+    message("Xəta: "+e.message);
+  }
 }
 
 async function login(){
   try{
-    if(!window.PublicKeyCredential){message("Bu telefon biometrik təsdiqi dəstəkləmir.");return;}
-    message("Biometrik təsdiq gözlənilir...");
+    if(!window.PublicKeyCredential){
+      message("Bu telefon Passkey funksiyasını dəstəkləmir.");
+      return;
+    }
+
+    message("Biometrik təsdiq hazırlanır...");
+
     const result=await api("/api/passkey/login/options",{});
     const options=prepareOptions(result.options);
+
     const credential=await navigator.credentials.get({publicKey:options});
+
+    if(!credential) throw new Error("Təsdiq tamamlanmadı.");
+
     const verified=await api("/api/passkey/login/verify",{
       credential:credentialData(credential)
     });
+
     sessionToken=verified.token;
     currentWorker=verified.worker;
     showWorker();
+
     message("Giriş uğurla təsdiqləndi.");
-  }catch(e){message("Xəta: "+e.message);}
+  }catch(e){
+    message("Xəta: "+e.message);
+  }
 }
 
 function showWorker(){
-  document.getElementById("worker").innerHTML="";
+  const el=document.getElementById("worker");
+  el.replaceChildren();
+
   const p=document.createElement("p");
   p.textContent=currentWorker.adSoyad||"İşçi";
+
   const d=document.createElement("p");
   d.textContent=currentWorker.vezife||"";
-  document.getElementById("worker").append(p,d);
-}
 
-function distance(lat1,lon1,lat2,lon2){
-  const R=6371000;
-  const rad=x=>x*Math.PI/180;
-  const a=Math.sin(rad(lat2-lat1)/2)**2+
-    Math.cos(rad(lat1))*Math.cos(rad(lat2))*
-    Math.sin(rad(lon2-lon1)/2)**2;
-  return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+  el.append(p,d);
 }
 
 function attendance(type){
@@ -193,24 +225,23 @@ function attendance(type){
       const lat=position.coords.latitude;
       const lon=position.coords.longitude;
       const accuracy=position.coords.accuracy;
-      const meters=distance(lat,lon,40.7711320,47.0158540);
 
       if(accuracy>50){
-        message("GPS dəqiqliyi kifayət deyil. Açıq ərazidə yenidən yoxlayın.");
-        return;
-      }
-
-      if(meters>100){
-        message("Siz iş ərazisindən kənardasınız. Məsafə: "+Math.round(meters)+" metr.");
+        message("GPS dəqiqliyi kifayət deyil. Yenidən yoxlayın.");
         return;
       }
 
       const result=await api("/api/attendance",{
-        type,latitude:lat,longitude:lon,accuracy
+        type,
+        latitude:lat,
+        longitude:lon,
+        accuracy
       });
 
       message(result.message||type+" qeydə alındı.");
-    }catch(e){message("Xəta: "+e.message);}
+    }catch(e){
+      message("Xəta: "+e.message);
+    }
   },error=>{
     message("GPS xətası: "+error.message);
   },{enableHighAccuracy:true,timeout:20000,maximumAge:0});
